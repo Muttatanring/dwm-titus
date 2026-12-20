@@ -23,6 +23,7 @@ import tempfile
 import time
 import uuid
 
+UPSTREAM_SOURCE = "https://github.com/ChrisTitusTech/dwm-titus.git"
 SOURCE = "https://github.com/Muttatanring/dwm-titus.git"
 UNIT = "dwm-desktop-update.service"
 ACTIVE = {"starting", "downloading", "dependencies", "building", "backing-up", "installing", "verifying", "activating", "recovering"}
@@ -361,12 +362,15 @@ def trusted_file(path, executable=False):
             raise RuntimeError("Desktop installation has an untrusted parent directory")
 
 
-def trusted_installation(manifest_path):
+def trusted_installation(manifest_path, allow_legacy_source=False):
     manifest_path = Path(manifest_path)
     trusted_file(manifest_path)
     manifest = read_json(manifest_path)
     prefix = Path(manifest["layout"]["prefix"])
-    if manifest_path != prefix / "share/dwm-titus/desktop-install.json" or manifest["source"] != SOURCE:
+    sources = {SOURCE}
+    if allow_legacy_source:
+        sources.add(UPSTREAM_SOURCE)
+    if manifest_path != prefix / "share/dwm-titus/desktop-install.json" or manifest["source"] not in sources:
         raise RuntimeError("Desktop installation identity does not match its trusted manifest")
     trusted_file(prefix / "libexec/dwm-titus/dwm-desktop-update-root", executable=True)
 
@@ -395,7 +399,7 @@ def record_system(args):
     target = stage / str(prefix / "share/dwm-titus/desktop-install.json").lstrip("/")
     if stage == Path("/") and target.exists():
         try:
-            trusted_installation(target)
+            trusted_installation(target, allow_legacy_source=True)
         except RuntimeError:
             if os.geteuid() == 0 or target.stat().st_uid != os.getuid() or target.stat().st_mode & 0o022:
                 raise
@@ -866,8 +870,8 @@ def quickshell_processes():
     return processes
 
 
-def installed_worker(manifest_path):
-    trusted_installation(Path(manifest_path))
+def installed_worker(manifest_path, allow_legacy_source=False):
+    trusted_installation(Path(manifest_path), allow_legacy_source=allow_legacy_source)
     worker = Path(read_json(Path(manifest_path))["layout"]["prefix"]) / "bin/dwm-desktop-update"
     trusted_file(worker, executable=True)
     return worker
@@ -1493,7 +1497,7 @@ def command_main():
         verify_receipts(args.source_dir, args.manifest)
         return 0
     if args.command == "verify-trust":
-        installed_worker(Path(args.manifest))
+        installed_worker(Path(args.manifest), allow_legacy_source=True)
         return 0
     if os.getuid() == 0:
         raise RuntimeError("Run the desktop updater as the desktop user")
